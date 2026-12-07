@@ -1,0 +1,316 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vakit | Namaz Vakitleri</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#081c16;color:#f5f0df;font-family:Arial,sans-serif}
+header{text-align:center;padding:30px 15px;background:#123629;border-bottom:1px solid #c9a85c}
+h1{font-family:Georgia,serif;color:#e5c477;font-size:42px;margin:0}
+header p{color:#d4dfd5}
+main{max-width:950px;margin:25px auto;padding:0 15px}
+.card{background:#123126;border:1px solid #345747;border-radius:16px;padding:20px;margin-bottom:18px}
+h2{color:#e5c477;font-family:Georgia,serif}
+input,button{padding:12px;border-radius:9px;border:1px solid #557765;background:#0a2119;color:white;font-size:15px}
+button{background:#28543e;cursor:pointer}
+button:hover{background:#36704f}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+.controls input{flex:1;min-width:150px}
+.prayers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.prayer{background:#0a2119;padding:14px;text-align:center;border-radius:10px}
+.prayer b{display:block;color:#e5c477;font-size:22px;margin-top:5px}
+.arabic{font-family:Georgia,serif;font-size:25px;line-height:2;text-align:right;direction:rtl}
+#quran{font-family:Georgia,serif;font-size:25px;line-height:2.2;text-align:right;direction:rtl}
+.compass{width:170px;height:170px;border:3px solid #e5c477;border-radius:50%;margin:20px auto;display:grid;place-items:center;position:relative}
+#needle{font-size:45px;color:#e5c477;transform-origin:center}
+.small{color:#b9c9be;font-size:13px}
+footer{text-align:center;padding:25px;color:#b9c9be}
+@media(max-width:600px){.prayers{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<div style="color:#e5c477;letter-spacing:4px">HUZURA AÇILAN KAPI</div>
+<h1>Vakit</h1>
+<p>Namaz Vakitleri • Kıble • Kur’an-ı Kerim</p>
+</header>
+
+<main>
+<section class="card">
+<h2>Namaz Vakitleri</h2>
+<div class="controls">
+<input id="city" value="Ankara" placeholder="Şehir adı">
+<button onclick="searchCity()">Şehri Bul</button>
+<button onclick="gps()">Konumumu Bul</button>
+</div>
+<p id="location" class="small">Ankara</p>
+<div class="prayers" id="prayers">
+<div class="prayer">İmsak<b>--:--</b></div>
+<div class="prayer">Güneş<b>--:--</b></div>
+<div class="prayer">Öğle<b>--:--</b></div>
+<div class="prayer">İkindi<b>--:--</b></div>
+<div class="prayer">Akşam<b>--:--</b></div>
+<div class="prayer">Yatsı<b>--:--</b></div>
+</div>
+<p id="prayerStatus" class="small"></p>
+</section>
+
+<section class="card">
+<h2>Kıble Pusulası</h2>
+<div class="compass"><div id="needle">▲</div></div>
+<p style="text-align:center" id="qiblaDegree">Kıble açısı hesaplanıyor…</p>
+<button onclick="enableCompass()">Pusulayı Etkinleştir</button>
+<p id="compassStatus" class="small"></p>
+</section>
+
+<section class="card">
+<h2>Kur’an-ı Kerim</h2>
+<div class="controls">
+<button onclick="changePage(-1)">← Önceki Sayfa</button>
+<button onclick="changePage(1)">Sonraki Sayfa →</button>
+</div>
+<p id="pageInfo" class="small">Sayfa 1 / 604</p>
+<div id="quran" class="arabic">Kur’an yükleniyor…</div>
+<p id="quranStatus" class="small"></p>
+</section>
+
+<section class="card">
+<h2>Günün Hadisi</h2>
+<p id="hadith"></p>
+<p id="hadithSource" class="small"></p>
+<button onclick="newHadith()">Başka Hadis</button>
+</section>
+
+<section class="card">
+<h2>Dualar</h2>
+<div id="dua">
+<p class="arabic">رَبِّ زِدْنِي عِلْمًا</p>
+<p>Rabbim! İlmimi artır.</p>
+<p class="small">Tâhâ Suresi, 114</p>
+</div>
+<button onclick="newDua()">Başka Dua</button>
+</section>
+
+<section class="card">
+<h2>Zikir Sayacı</h2>
+<h1 id="count" style="text-align:center">0</h1>
+<div class="controls">
+<button onclick="increase()">Tesbih</button>
+<button onclick="resetCount()">Sıfırla</button>
+</div>
+</section>
+</main>
+
+<footer>Allah kabul etsin.</footer>
+
+<script>
+"use strict";
+
+let latitude=39.9334;
+let longitude=32.8597;
+let cityName="Ankara";
+let page=1;
+let count=0;
+let qiblaAngle=0;
+let heading=0;
+
+async function getJSON(url){
+  const response=await fetch(url);
+  if(!response.ok) throw new Error("Bağlantı hatası: "+response.status);
+  return response.json();
+}
+
+function today(){
+  const d=new Date();
+  return String(d.getDate()).padStart(2,"0")+"-"+
+    String(d.getMonth()+1).padStart(2,"0")+"-"+
+    d.getFullYear();
+}
+
+async function loadPrayer(){
+  document.getElementById("location").textContent=cityName;
+  document.getElementById("prayerStatus").textContent="Vakitler yükleniyor...";
+  try{
+    const url=`https://api.aladhan.com/v1/timings/${today()}?latitude=${latitude}&longitude=${longitude}&method=13&school=1`;
+    const result=await getJSON(url);
+    if(result.code!==200) throw new Error("Vakit verisi alınamadı");
+
+    const t=result.data.timings;
+    const items=[
+      ["İmsak","Fajr"],
+      ["Güneş","Sunrise"],
+      ["Öğle","Dhuhr"],
+      ["İkindi","Asr"],
+      ["Akşam","Maghrib"],
+      ["Yatsı","Isha"]
+    ];
+
+    document.getElementById("prayers").innerHTML=items.map(item=>
+      `<div class="prayer">${item[0]}<b>${t[item[1]].split(" ")[0]}</b></div>`
+    ).join("");
+
+    document.getElementById("prayerStatus").textContent="Vakitler güncellendi.";
+  }catch(error){
+    document.getElementById("prayerStatus").textContent=
+      "Vakitler yüklenemedi: "+error.message;
+  }
+}
+
+async function searchCity(){
+  const city=document.getElementById("city").value.trim();
+  if(!city) return;
+
+  document.getElementById("prayerStatus").textContent="Şehir aranıyor...";
+  try{
+    const result=await getJSON(
+      "https://geocoding-api.open-meteo.com/v1/search?name="+
+      encodeURIComponent(city)+"&count=1&language=tr&format=json"
+    );
+    if(!result.results || !result.results.length)
+      throw new Error("Şehir bulunamadı");
+
+    const place=result.results[0];
+    latitude=place.latitude;
+    longitude=place.longitude;
+    cityName=[place.name,place.country].filter(Boolean).join(", ");
+
+    await loadPrayer();
+    await loadQibla();
+  }catch(error){
+    document.getElementById("prayerStatus").textContent=error.message;
+  }
+}
+
+function gps(){
+  if(!navigator.geolocation){
+    alert("Konum özelliği desteklenmiyor.");
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(async position=>{
+    latitude=position.coords.latitude;
+    longitude=position.coords.longitude;
+    cityName="Mevcut Konum";
+    await loadPrayer();
+    await loadQibla();
+  },()=>{
+    alert("Konum alınamadı. HTTPS bağlantısı ve konum izni gerekebilir.");
+  });
+}
+
+async function loadQibla(){
+  try{
+    const result=await getJSON(
+      `https://api.aladhan.com/v1/qibla/${latitude}/${longitude}`
+    );
+    qiblaAngle=Number(result.data.direction);
+    document.getElementById("qiblaDegree").textContent=
+      "Kıble yönü: "+Math.round(qiblaAngle)+"°";
+    updateCompass();
+  }catch(error){
+    document.getElementById("qiblaDegree").textContent=
+      "Kıble bilgisi alınamadı.";
+  }
+}
+
+function updateCompass(){
+  document.getElementById("needle").style.transform=
+    `rotate(${qiblaAngle-heading}deg)`;
+}
+
+async function enableCompass(){
+  try{
+    if(typeof DeviceOrientationEvent.requestPermission==="function"){
+      const permission=await DeviceOrientationEvent.requestPermission();
+      if(permission!=="granted") throw new Error("Sensör izni verilmedi");
+    }
+    window.addEventListener("deviceorientation",event=>{
+      if(event.webkitCompassHeading!==undefined){
+        heading=event.webkitCompassHeading;
+      }else if(event.alpha!==null){
+        heading=360-event.alpha;
+      }
+      updateCompass();
+    },true);
+    document.getElementById("compassStatus").textContent="Pusula etkinleştirildi.";
+  }catch(error){
+    document.getElementById("compassStatus").textContent=
+      "Bu cihazda pusula sensörü kullanılamıyor.";
+  }
+}
+
+async function loadQuran(){
+  document.getElementById("pageInfo").textContent=
+    `Sayfa ${page} / 604`;
+  document.getElementById("quran").textContent="Yükleniyor...";
+
+  try{
+    const result=await getJSON(
+      `https://api.alquran.cloud/v1/page/${page}/quran-uthmani`
+    );
+    if(result.code!==200 || !result.data.ayahs.length)
+      throw new Error("Sayfa bulunamadı");
+
+    document.getElementById("quran").textContent=
+      result.data.ayahs.map(a=>a.text+" ۞").join(" ");
+
+    document.getElementById("quranStatus").textContent=
+      result.data.ayahs[0].surah.name;
+  }catch(error){
+    document.getElementById("quran").textContent=
+      "Kur’an sayfası yüklenemedi. İnternet bağlantını kontrol et.";
+  }
+}
+
+function changePage(amount){
+  page=Math.max(1,Math.min(604,page+amount));
+  loadQuran();
+}
+
+const hadiths=[
+  ["Ameller niyetlere göredir.","Buhârî, Bed’ü’l-Vahy"],
+  ["Kolaylaştırın, zorlaştırmayın.","Buhârî, İlim"],
+  ["Temizlik imanın yarısıdır.","Müslim, Tahâret"],
+  ["Allah güzeldir, güzelliği sever.","Müslim, Îmân"],
+  ["Sizin en hayırlınız Kur’an’ı öğrenen ve öğretendir.","Buhârî, Fezâilü’l-Kur’an"]
+];
+
+function newHadith(){
+  const h=hadiths[Math.floor(Math.random()*hadiths.length)];
+  document.getElementById("hadith").textContent="“"+h[0]+"”";
+  document.getElementById("hadithSource").textContent=h[1];
+}
+
+const duas=[
+  ["رَبِّ زِدْنِي عِلْمًا","Rabbim! İlmimi artır.","Tâhâ 114"],
+  ["رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً","Rabbimiz! Bize dünyada iyilik ver.","Bakara 201"],
+  ["رَبَّنَا اغْفِرْ لَنَا ذُنُوبَنَا","Rabbimiz! Günahlarımızı bağışla.","Âl-i İmrân 147"],
+  ["رَبِّ اغْفِرْ لِي وَلِوَالِدَيَّ","Rabbim! Beni ve anne babamı bağışla.","İbrâhîm 41"]
+];
+
+function newDua(){
+  const d=duas[Math.floor(Math.random()*duas.length)];
+  document.getElementById("dua").innerHTML=
+    `<p class="arabic">${d[0]}</p><p>${d[1]}</p><p class="small">${d[2]}</p>`;
+}
+
+function increase(){
+  count++;
+  document.getElementById("count").textContent=count;
+}
+
+function resetCount(){
+  count=0;
+  document.getElementById("count").textContent=count;
+}
+
+newHadith();
+loadPrayer();
+loadQibla();
+loadQuran();
+</script>
+</body>
+</html>
